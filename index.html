@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:wght@400;500&display=swap" rel="stylesheet">
+<title>What Was Chosen</title>
+<meta name="claude:search" content="An interactive sound artwork on a black screen. A centered start card shows the title and how to play. Once started, the screen is fully dark, and ten hidden spots, scattered at random across the screen with different sizes, glow softly and play everyday sounds such as a kettle, frying food, a cat, a rotary phone, keys, a subway, a supermarket, a pedestrian crossing signal, a busy street and an alley, when clicked. Each sound plays twice and then ends. Each click layers another sound into a collage. The closing text appears once every sound has played. Also called a sound map or sound collage about everyday life and disability.">
+<style>
+  :root { --bg:#0b0b0c; --dim:#b8b8b8; --acc:#d8c7a1; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:#e9e6df; font-family: "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif; }
+  body { overflow:hidden; }
+
+  /* Invisible at rest. A soft glow fades in only when a spot is on. */
+  .spot {
+    position:absolute; transform:translate(-50%,-50%); border:0; border-radius:0; padding:0; cursor:pointer;
+    background: transparent; box-shadow: none; outline: none;
+    transition: background 1.4s ease, box-shadow 1.4s ease;
+  }
+  .spot.on {
+    background: radial-gradient(circle at 50% 50%,
+      rgba(242,236,224,.26) 0%, rgba(242,236,224,.12) 38%, rgba(242,236,224,.04) 62%, rgba(242,236,224,0) 74%);
+    box-shadow: none;
+  }
+  /* Breathing pulse for spots that are on: size and brightness rise and fall together. */
+  @keyframes breathe {
+    0%, 100% { transform: translate(-50%,-50%) scale(1); opacity: .55; }
+    50% { transform: translate(-50%,-50%) scale(1.18); opacity: 1; }
+  }
+  .spot.on { animation: breathe 6s ease-in-out infinite; }
+  .spot:focus-visible { outline:1px dashed var(--dim); outline-offset:4px; }
+
+  /* Centered start card, like a game's opening screen. */
+  #start {
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:min(86vw, 380px); padding:36px 30px 30px; text-align:center;
+    background:var(--bg); border:1px solid rgba(235,235,235,.9); border-radius:18px; z-index:2; box-shadow:0 0 30px rgba(235,235,235,.22), inset 0 0 26px rgba(235,235,235,.08);
+    transition: opacity .8s ease;
+  }
+  #start.hidden { opacity:0; pointer-events:none; }
+  #start h1 { margin:0 0 14px; font-weight:normal; font-size:1.6rem; letter-spacing:.04em; color:#FFC8E2; text-shadow:0 0 14px rgba(255,200,226,.55), 0 0 4px rgba(255,200,226,.35); }
+  #start p { margin:0 0 24px; font-family: "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif; font-size:.95rem; line-height:1.6; color:#b8b8b8; }
+  #start button {
+    background:none; border:1px solid #FFC8E2; border-radius:8px; color:#FFC8E2; font-family: "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif;
+    font-size:.85rem; letter-spacing:.08em; text-transform:uppercase; padding:9px 22px; cursor:pointer; box-shadow:0 0 14px rgba(255,200,226,.25);
+  }
+  #start button:hover { color:#fff; border-color:#fff; }
+
+  #end { position:fixed; left:0; right:0; bottom:0; padding:20px 24px; text-align:center; font-size:.9rem; line-height:1.6; color:var(--dim); opacity:0; transition:opacity 1.2s; pointer-events:none; }
+  #end.show { opacity:1; }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>What Was Chosen</h1>
+  <p>Click the dark to find the sounds.<br>Click a spot again to turn its sound off.</p>
+  <button type="button" id="startBtn">Start</button>
+</div>
+
+<button class="spot" data-k="kettle"      aria-label="Kettle"></button>
+<button class="spot" data-k="frying"      aria-label="Frying"></button>
+<button class="spot" data-k="rotary"      aria-label="Rotary phone"></button>
+<button class="spot" data-k="cat"         aria-label="Cat"></button>
+<button class="spot" data-k="keys"        aria-label="Keys"></button>
+<button class="spot" data-k="subway"      aria-label="Subway"></button>
+<button class="spot" data-k="supermarket" aria-label="Supermarket"></button>
+<button class="spot" data-k="crossing"    aria-label="Crossing signal"></button>
+<button class="spot" data-k="street"      aria-label="Street"></button>
+<button class="spot" data-k="alley"       aria-label="Alley"></button>
+
+<div id="end"><span style="color:#FFC8E2">The collage is assembled from what was chosen for you.</span><br>Made without the people it is about.</div>
+
+<script>
+const FILES = {
+  kettle:      "sounds/kettle.mp3",
+  frying:      "sounds/frying.mp3",
+  rotary:      "sounds/rotary.mp3",
+  cat:         "sounds/cat.mp3",
+  keys:        "sounds/keys.mp3",
+  subway:      "sounds/subway.mp3",
+  supermarket: "sounds/grocery.mp3",
+  crossing:    "sounds/crossing.mp3",
+  street:      "sounds/street.mp3",
+  alley:       "sounds/alley.mp3"
+};
+const TOTAL = Object.keys(FILES).length;
+
+// Place the spots at random across the whole screen on every visit.
+// Each new spot is re-drawn if it lands too close to one already placed.
+(function place() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const vmin = Math.min(W, H) / 100;
+  const placed = [];
+  document.querySelectorAll(".spot").forEach(el => {
+    const s = 18 + Math.random() * 12;          // size in vmin
+    const r = s * vmin / 2;                     // radius in px
+    // Best-candidate sampling: try several random points and keep the one farthest from the others.
+    // Still random on every visit, but spread over the whole screen instead of clustering in rows.
+    let x, y, bestGap = -Infinity;
+    for (let c = 0; c < 60; c++) {
+      const cx = r + Math.random() * Math.max(1, W - 2 * r);
+      const cy = r + Math.random() * Math.max(1, H - 2 * r);
+      let gap = Infinity;
+      placed.forEach(p => { gap = Math.min(gap, Math.hypot(p.x - cx, p.y - cy) - p.r - r); });
+      if (gap > bestGap) { bestGap = gap; x = cx; y = cy; }
+    }
+    placed.push({ x, y, r });
+    el.style.left = (x / W * 100) + "%";
+    el.style.top = (y / H * 100) + "%";
+    el.style.width = s + "vmin";
+    el.style.height = s + "vmin";
+  });
+})();
+
+document.getElementById("startBtn").addEventListener("click", () => {
+  document.getElementById("start").classList.add("hidden");
+});
+
+const active = {};
+const played = new Set();
+let ctx = null, master = null, buffers = null, loading = null;
+
+function audio() {
+  try {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      master = ctx.createGain();
+      master.gain.value = 0.9;
+      master.connect(ctx.destination);
+    }
+    if (ctx.state === "suspended") ctx.resume();
+  } catch (e) {}
+  return ctx;
+}
+
+// Load all clips once, the first time the viewer clicks.
+function loadBuffers(a) {
+  if (!loading) {
+    loading = Promise.all(Object.entries(FILES).map(([k, url]) =>
+      fetch(url).then(r => r.arrayBuffer()).then(ab => a.decodeAudioData(ab)).then(b => [k, b])
+    )).then(pairs => { buffers = Object.fromEntries(pairs); });
+  }
+  return loading;
+}
+
+// Each sound plays twice (one repeat), then ends.
+function playLoop(a, out, buf, onEnd) {
+  const REPEATS = 2;
+  let n = 0, cur = null, stopped = false;
+  function go() {
+    const s = a.createBufferSource();
+    s.buffer = buf;
+    const g = a.createGain(); g.gain.value = 0.9;
+    s.connect(g).connect(out);
+    s.onended = () => {
+      if (stopped) return;
+      n++;
+      if (n < REPEATS) go();
+      else if (onEnd) onEnd();
+    };
+    s.start();
+    cur = s;
+  }
+  go();
+  return () => { stopped = true; try { cur.stop(); } catch (e) {} };
+}
+
+document.querySelectorAll(".spot").forEach(el => {
+  el.addEventListener("click", async () => {
+    const a = audio();
+    if (!a) return;
+    const k = el.dataset.k;
+    if (active[k]) {
+      active[k]();
+      delete active[k];
+      el.classList.remove("on");
+    } else {
+      try { await loadBuffers(a); } catch (e) { return; }
+      if (active[k]) return;
+      active[k] = playLoop(a, master, buffers[k], () => {
+        delete active[k];
+        el.classList.remove("on");
+        played.add(k);
+        if (played.size === TOTAL) document.getElementById("end").classList.add("show");
+      });
+      el.classList.add("on");
+      try { if (navigator.vibrate) navigator.vibrate(k === "kettle" ? [200, 100, 200] : 20); } catch (e) {}
+    }
+  });
+});
+</script>
+</body>
+</html>
